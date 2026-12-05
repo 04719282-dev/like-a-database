@@ -3,6 +3,42 @@ const page = document.body.dataset.page;
 const dateFormat = new Intl.DateTimeFormat('en-AU', { day:'numeric', month:'long', year:'numeric', timeZone:'Australia/Sydney' });
 const shortDate = new Intl.DateTimeFormat('en-AU', { day:'numeric', month:'short', year:'numeric', timeZone:'Australia/Sydney' });
 const esc = (value) => String(value ?? '').replace(/[&<>"']/g, char => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[char]));
+function decodeEntities(value){
+  let text=String(value??'');
+  const named={apos:"'",quot:'"',amp:'&',lt:'<',gt:'>'};
+  for(let i=0;i<2;i++)text=text.replace(/&(?:#(x[0-9a-f]{1,6}|\d+)|([a-z]+));/gi,(match,code,entity)=>{
+    if(code){const point=code[0].toLowerCase()==='x'?parseInt(code.slice(1),16):parseInt(code,10);return point>0&&point<=0x10ffff?String.fromCodePoint(point):match;}
+    return named[(entity||'').toLowerCase()]??match;
+  });
+  return text;
+}
+function normalizeKey(value){return decodeEntities(value).normalize('NFKD').replace(/[\u0300-\u036f]/g,'').toLowerCase().replace(/[^a-z0-9]+/g,'');}
+function rowKey(row){return [row.artist,row.song,row.original,String(year(row))].map(normalizeKey).join('|');}
+function rowQuality(row){
+  const names=[row.artist,row.song,row.original].map(value=>String(value||'').trim());
+  const titleCase=names.reduce((score,value)=>score+value.split(/\s+/).filter(word=>word&&word[0]===word[0].toUpperCase()&&word.slice(1)===word.slice(1).toLowerCase()).length,0);
+  const allCaps=names.some(value=>value.length>3&&value===value.toUpperCase());
+  return titleCase-(allCaps?5:0)+(row.youtubeId?5:0)+(exactDate(row)?2:0)+(String(row.song).includes(' ')?1:0);
+}
+function dedupeRows(rows){
+  const unique=new Map();
+  for(const input of rows){
+    const row={...input};
+    for(const field of ['song','artist','original','title'])row[field]=decodeEntities(row[field]);
+    if(/^\s*behind\b/i.test(row.title||''))continue;
+    const key=rowKey(row), prior=unique.get(key);
+    if(!prior){unique.set(key,row);continue;}
+    const preferred=rowQuality(row)>rowQuality(prior)?row:prior;
+    const secondary=preferred===row?prior:row;
+    unique.set(key,{...secondary,...preferred,
+      youtubeId:preferred.youtubeId||secondary.youtubeId,
+      date:exactDate(preferred)?preferred.date:(exactDate(secondary)?secondary.date:preferred.date||secondary.date),
+      datePrecision:exactDate(preferred)||exactDate(secondary)?undefined:(preferred.datePrecision||secondary.datePrecision),
+      title:preferred.title||secondary.title
+    });
+  }
+  return [...unique.values()].sort(compareNewest);
+}
 const year = row => Number(row.coveredYear || String(row.date || '').slice(0,4));
 const exactDate = row => row.datePrecision !== 'year' && /^\d{4}-\d{2}-\d{2}$/.test(row.date || '');
 let covers = [];
@@ -54,7 +90,8 @@ function artistsByOriginal() {
   }
   return map;
 }
-function artistLink(name,label='LOOK UP') { return `<a class="mini-link" href="artist-lookup.html?artist=${encodeURIComponent(name)}">${label}</a>`; }
+function profileName(name){return `<a class="artist-name-link" href="artist-lookup.html?artist=${encodeURIComponent(name)}">${esc(decodeEntities(name))}</a>`;}
+function artistLink(name,label='VIEW PROFILE') { return `<a class="mini-link" href="artist-lookup.html?artist=${encodeURIComponent(name)}">${label}</a>`; }
 function pitchBadge(status) { return `<span class="pitch-badge ${status.className}">${esc(status.label)}</span>`; }
 
 function initCovers(){
@@ -70,7 +107,7 @@ function initCovers(){
     if(sort.value==='song')list.sort((a,b)=>a.song.localeCompare(b.song));
     if(sort.value==='artist')list.sort((a,b)=>a.artist.localeCompare(b.artist));
     $('#coverCount').textContent=`${list.length} ${list.length===1?'cover':'covers'} found`;
-    rows.innerHTML=list.slice(0,shown).map(row=>`<tr><td>${esc(row.song)}</td><td>${esc(row.artist)}</td><td>${esc(row.original)}</td><td>${year(row)}</td><td><button class="watch-btn" data-id="${esc(row.youtubeId)}" data-song="${esc(row.song)}" data-artist="${esc(row.artist)}" data-original="${esc(row.original)}" data-year="${year(row)}" aria-label="Watch ${esc(row.song)}">▶</button></td></tr>`).join('');
+    rows.innerHTML=list.slice(0,shown).map(row=>`<tr><td>${esc(row.song)}</td><td>${profileName(row.artist)}</td><td>${profileName(row.original)}</td><td>${year(row)}</td><td><button class="watch-btn" data-id="${esc(row.youtubeId)}" data-song="${esc(row.song)}" data-artist="${esc(row.artist)}" data-original="${esc(row.original)}" data-year="${year(row)}" aria-label="Watch ${esc(row.song)}">▶</button></td></tr>`).join('');
     $('#coverEmpty').hidden=list.length>0;
     $('#loadMoreCovers').hidden=shown>=list.length;
   }
@@ -90,11 +127,11 @@ function initArtists(){
   if(!search||!rows)return;
   function render(){
     const q=search.value.trim().toLowerCase();
-    const artists=artistMap().filter(item=>item.name.toLowerCase().includes(q)).sort((a,b)=>a.name.localeCompare(b.name));
+    const artists=artistMap().filter(item=>item.name.toLowerCase().includes(q)).sort((a,b)=>b.sessions.length-a.sessions.length||a.name.localeCompare(b.name));
     $('#artistDirectoryCount').textContent=`${artists.length} ${artists.length===1?'artist':'artists'} found`;
     rows.innerHTML=artists.map(item=>{
       const last=item.sessions[0], status=pitchStatus(last);
-      return `<tr><td>${esc(item.name)}</td><td>${item.sessions.length}</td><td>${item.originals}</td><td>${displayDate(last,{short:true})}</td><td>${pitchBadge(status)}</td><td>${artistLink(item.name,'VIEW PROFILE')}</td></tr>`;
+      return `<tr><td>${profileName(item.name)}</td><td>${item.sessions.length}</td><td>${item.originals}</td><td>${displayDate(last,{short:true})}</td><td>${pitchBadge(status)}</td><td>${artistLink(item.name,'VIEW PROFILE')}</td></tr>`;
     }).join('');
     $('#artistEmpty').hidden=artists.length>0;
   }
@@ -102,23 +139,25 @@ function initArtists(){
 }
 
 function sessionTable(rows){
-  if(!rows.length)return '<p class="empty-note">No sessions by this artist are listed in the current archive.</p>';
-  return `<div class="table-wrap profile-table"><table><thead><tr><th>SONG NAME</th><th>ORIGINALLY RECORDED BY</th><th>DATE</th><th>YEAR</th><th></th></tr></thead><tbody>${rows.map(row=>`<tr><td>${esc(row.song)}</td><td>${esc(row.original)}</td><td>${displayDate(row,{short:true})}</td><td>${year(row)}</td><td><button class="watch-btn" data-id="${esc(row.youtubeId)}" data-song="${esc(row.song)}" data-artist="${esc(row.artist)}" data-original="${esc(row.original)}" data-year="${year(row)}" aria-label="Watch ${esc(row.song)}">▶</button></td></tr>`).join('')}</tbody></table></div>`;
+  if(!rows.length)return '<p class="empty-note">No Like A Version sessions listed.</p>';
+  return `<div class="table-wrap profile-table"><table><thead><tr><th>SONG NAME</th><th>ORIGINALLY RECORDED BY</th><th>DATE</th><th>YEAR</th><th></th></tr></thead><tbody>${rows.map(row=>`<tr><td>${esc(row.song)}</td><td>${profileName(row.original)}</td><td>${displayDate(row,{short:true})}</td><td>${year(row)}</td><td><button class="watch-btn" data-id="${esc(row.youtubeId)}" data-song="${esc(row.song)}" data-artist="${esc(row.artist)}" data-original="${esc(row.original)}" data-year="${year(row)}" aria-label="Watch ${esc(row.song)}">▶</button></td></tr>`).join('')}</tbody></table></div>`;
 }
 function coveredSongsTable(rows){
-  if(!rows.length)return '<p class="empty-note">No Like A Version cover of this artist’s songs is listed in the current archive.</p>';
-  return `<div class="table-wrap profile-table"><table><thead><tr><th>SONG NAME</th><th>COVERING ARTIST</th><th>DATE</th><th>YEAR</th><th></th></tr></thead><tbody>${rows.map(row=>`<tr><td>${esc(row.song)}</td><td>${esc(row.artist)}</td><td>${displayDate(row,{short:true})}</td><td>${year(row)}</td><td><button class="watch-btn" data-id="${esc(row.youtubeId)}" data-song="${esc(row.song)}" data-artist="${esc(row.artist)}" data-original="${esc(row.original)}" data-year="${year(row)}" aria-label="Watch ${esc(row.song)}">▶</button></td></tr>`).join('')}</tbody></table></div>`;
+  if(!rows.length)return '<p class="empty-note">No Like A Version covers of this artist’s songs listed.</p>';
+  return `<div class="table-wrap profile-table"><table><thead><tr><th>SONG NAME</th><th>COVERING ARTIST</th><th>DATE</th><th>YEAR</th><th></th></tr></thead><tbody>${rows.map(row=>`<tr><td>${esc(row.song)}</td><td>${profileName(row.artist)}</td><td>${displayDate(row,{short:true})}</td><td>${year(row)}</td><td><button class="watch-btn" data-id="${esc(row.youtubeId)}" data-song="${esc(row.song)}" data-artist="${esc(row.artist)}" data-original="${esc(row.original)}" data-year="${year(row)}" aria-label="Watch ${esc(row.song)}">▶</button></td></tr>`).join('')}</tbody></table></div>`;
 }
 function openArtist(name){
   const own=covers.filter(row=>row.artist.toLowerCase()===name.toLowerCase()).sort(compareNewest);
   const covered=covers.filter(row=>row.original.toLowerCase()===name.toLowerCase()).sort(compareNewest);
   const last=own[0]||null, status=pitchStatus(last), profile=$('#artistProfile');
   const age=last&&exactDate(last)?elapsed(last.date)?.label:'Exact date unavailable';
-  profile.innerHTML=`<div class="profile-title"><div><p class="eyebrow">ARTIST HISTORY</p><h2>${esc(name)}</h2></div>${pitchBadge(status)}</div>
+  const referrer=new URL(document.referrer||location.href,location.href);
+  const backHref=referrer.origin===location.origin&&referrer.pathname!==location.pathname?`${referrer.pathname}${referrer.search}${referrer.hash}`:'artists.html';
+  profile.innerHTML=`<a class="profile-back" href="${esc(backHref)}">← BACK</a><div class="profile-title"><div><p class="eyebrow">ARTIST HISTORY</p><h2>${esc(name)}</h2></div>${pitchBadge(status)}</div>
     <div class="profile-stats"><article><span>SESSIONS</span><strong>${own.length}</strong></article><article><span>LAST IN THE STUDIO</span><strong>${displayDate(last)}</strong><small>${last?esc(age):'No sessions recorded'}</small></article><article><span>PITCH STATUS</span><strong class="status-value ${status.className}">${esc(status.label)}</strong><small>${last?`${own.length} ${own.length===1?'session':'sessions'} in this archive`:'Studio history not found'}</small></article></div>
     <section class="profile-block"><div class="section-head"><div><p class="eyebrow">THEIR OWN LIKE A VERSION SESSIONS</p><h3>When they were <em>in studio.</em></h3></div></div>${sessionTable(own)}</section>
     <section class="profile-block"><div class="section-head"><div><p class="eyebrow">COVERS OF THEIR SONGS</p><h3>Who covered <em>their music?</em></h3></div></div>${coveredSongsTable(covered)}</section>
-    <section class="profile-block all-appearances"><div class="section-head"><div><p class="eyebrow">FULL ARTIST DATABASE</p><h3>Every listed <em>appearance.</em></h3></div></div><div class="appearance-list">${own.map(row=>`<article><span class="appearance-type">COVERING ARTIST</span><strong>${esc(row.song)}</strong><span>Originally recorded by ${esc(row.original)}</span><time>${displayDate(row,{short:true})} · ${year(row)}</time></article>`).join('')}${covered.map(row=>`<article><span class="appearance-type">ORIGINAL ARTIST</span><strong>${esc(row.song)}</strong><span>Covered by ${esc(row.artist)}</span><time>${displayDate(row,{short:true})} · ${year(row)}</time></article>`).join('')}${!own.length&&!covered.length?'<p class="empty-note">No records found.</p>':''}</div></section>`;
+    <section class="profile-block all-appearances"><div class="section-head"><div><p class="eyebrow">FULL ARTIST DATABASE</p><h3>Every listed <em>appearance.</em></h3></div></div><div class="appearance-list">${own.map(row=>`<article><span class="appearance-type">COVERING ARTIST</span><strong>${esc(row.song)}</strong><span>Originally recorded by ${profileName(row.original)}</span><time>${displayDate(row,{short:true})} · ${year(row)}</time></article>`).join('')}${covered.map(row=>`<article><span class="appearance-type">ORIGINAL ARTIST</span><strong>${esc(row.song)}</strong><span>Covered by ${profileName(row.artist)}</span><time>${displayDate(row,{short:true})} · ${year(row)}</time></article>`).join('')}${!own.length&&!covered.length?'<p class="empty-note">No entries yet.</p>':''}</div></section>`;
   profile.classList.remove('profile-empty');
   profile.querySelectorAll('.watch-btn').forEach(button=>button.addEventListener('click',()=>openVideo(button)));
 }
@@ -131,7 +170,7 @@ function initLookup(){
     if(!q){suggestions.innerHTML='';return;}
     const matches=names.filter(name=>name.toLowerCase().includes(q)).slice(0,8);
     suggestions.innerHTML=matches.map(name=>`<button class="suggestion" data-name="${esc(name)}">${esc(name)}<span>${covers.filter(row=>row.artist.toLowerCase()===name.toLowerCase()).length} sessions</span></button>`).join('');
-    if(!matches.length)suggestions.innerHTML='<p class="empty-note">No matching artists found in this archive.</p>';
+    if(!matches.length)suggestions.innerHTML='<p class="empty-note">No artists match that name.</p>';
   }
   input.addEventListener('input',render);
   suggestions.addEventListener('click',event=>{const button=event.target.closest('.suggestion');if(button){input.value=button.dataset.name;suggestions.innerHTML='';openArtist(button.dataset.name);}});
@@ -143,35 +182,35 @@ function initBooking(){
   if(page!=='booking')return;
   const originalMap=artistsByOriginal();
   const mostCovered=[...originalMap].sort((a,b)=>b[1].length-a[1].length)[0];
-  if(mostCovered){$('#mostCoveredCount').textContent=mostCovered[1].length;$('#mostCoveredName').textContent=mostCovered[0];$('#mostCoveredSub').textContent='Like A Version covers of this artist’s songs';}
+  if(mostCovered){$('#mostCoveredCount').textContent=mostCovered[1].length;$('#mostCoveredName').innerHTML=profileName(mostCovered[0]);$('#mostCoveredSub').textContent='covers of their songs';}
   const mostSessions=artistMap().sort((a,b)=>b.sessions.length-a.sessions.length)[0];
-  if(mostSessions){const last=mostSessions.sessions[0];$('#returnCount').textContent=mostSessions.sessions.length;$('#returnName').textContent=mostSessions.name;$('#returnSub').textContent=`sessions · last ${displayDate(last,{short:true})}`;}
+  if(mostSessions){const last=mostSessions.sessions[0];$('#returnCount').textContent=mostSessions.sessions.length;$('#returnName').innerHTML=profileName(mostSessions.name);$('#returnSub').textContent=`sessions · last ${displayDate(last,{short:true})}`;}
   const newest=latest(covers);
-  if(newest){$('#lastDate').textContent=displayDate(newest,{short:true});$('#lastArtist').textContent=newest.artist;$('#lastSong').textContent=`covers “${newest.song}” · ${newest.original}`;$('#lastAgo').textContent=exactDate(newest)?`${elapsed(newest.date).label} since their session`:'';}
+  if(newest){$('#lastDate').textContent=displayDate(newest,{short:true});$('#lastArtist').innerHTML=profileName(newest.artist);$('#lastSong').innerHTML=`covers “${esc(newest.song)}” · ${profileName(newest.original)}`;$('#lastAgo').textContent=exactDate(newest)?`${elapsed(newest.date).label} ago`:'';}
   const pitchRows=artistMap().map(item=>({...item,last:item.sessions[0]})).filter(item=>exactDate(item.last)&&elapsed(item.last.date).months>=11).sort((a,b)=>a.last.date.localeCompare(b.last.date));
-  $('#pitchRows').innerHTML=pitchRows.map(item=>`<tr><td>${esc(item.name)}</td><td>${item.sessions.length}</td><td>${displayDate(item.last,{short:true})}</td><td>${elapsed(item.last.date).label}</td><td>${pitchBadge(pitchStatus(item.last))}</td><td>${artistLink(item.name,'VIEW PROFILE')}</td></tr>`).join('');
+  $('#pitchRows').innerHTML=pitchRows.map(item=>`<tr><td>${profileName(item.name)}</td><td>${item.sessions.length}</td><td>${displayDate(item.last,{short:true})}</td><td>${elapsed(item.last.date).label}</td><td>${pitchBadge(pitchStatus(item.last))}</td><td>${artistLink(item.name,'VIEW PROFILE')}</td></tr>`).join('');
   $('#pitchEmpty').hidden=pitchRows.length>0;
-  $('#originalRows').innerHTML=[...originalMap].sort((a,b)=>b[1].length-a[1].length).map(([name,rows])=>`<tr><td>${esc(name)}</td><td>${rows.length}</td><td>${displayDate(latest(rows),{short:true})}</td><td><a class="mini-link" href="index.html?q=${encodeURIComponent(name)}">VIEW COVERS</a></td></tr>`).join('');
+  $('#originalRows').innerHTML=[...originalMap].sort((a,b)=>b[1].length-a[1].length).map(([name,rows])=>`<tr><td>${profileName(name)}</td><td>${rows.length}</td><td>${displayDate(latest(rows),{short:true})}</td><td><a class="mini-link" href="index.html?q=${encodeURIComponent(name)}">VIEW COVERS</a></td></tr>`).join('');
 }
 
 function openVideo(button){
   const {id,song,artist,original,year:coverYear}=button.dataset;
   $('#dialogYear').textContent=`LIKE A VERSION · ${coverYear}`;$('#dialogSong').textContent=song;$('#dialogMeta').textContent=`${artist} covers ${original}`;
   $('#youtubeLink').href=id?`https://www.youtube.com/watch?v=${encodeURIComponent(id)}`:`https://www.youtube.com/results?search_query=${encodeURIComponent(`${artist} ${song} Like A Version triple j`)}`;
-  $('#dialogVideo').innerHTML=id?`<iframe src="https://www.youtube-nocookie.com/embed/${encodeURIComponent(id)}?autoplay=1" title="${esc(song)} by ${esc(artist)}" allow="autoplay; encrypted-media; picture-in-picture" allowfullscreen></iframe>`:'<div class="video-missing">Video link is being matched. Open the YouTube search to watch.</div>';
+  $('#dialogVideo').innerHTML=id?`<iframe src="https://www.youtube-nocookie.com/embed/${encodeURIComponent(id)}?autoplay=1" title="${esc(song)} by ${esc(artist)}" allow="autoplay; encrypted-media; picture-in-picture" allowfullscreen></iframe>`:'<div class="video-missing">No video link yet. Search YouTube to watch.</div>';
   $('#videoDialog').showModal();
 }
 
 function boot(){
   fetch('data/covers.json').then(response=>response.json()).then(rows=>{
-    covers=rows.filter(row=>!/^\s*behind\b/i.test(row.title||''));
+    covers=dedupeRows(rows);
     if(page==='covers')initCovers();
     if(page==='artists')initArtists();
     if(page==='lookup')initLookup();
     if(page==='booking')initBooking();
   }).catch(()=>{
     const target=$('#coverCount')||$('#artistDirectoryCount');
-    if(target)target.textContent='Could not load the archive.';
+  if(target)target.textContent='Archive unavailable.';
   });
   const close=$('.dialog-close');
   if(close)close.onclick=()=>$('#videoDialog').close();
