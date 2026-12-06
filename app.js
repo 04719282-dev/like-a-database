@@ -13,6 +13,30 @@ function decodeEntities(value){
   return text;
 }
 function normalizeKey(value){return decodeEntities(value).normalize('NFKD').replace(/[\u0300-\u036f]/g,'').toLowerCase().replace(/[^a-z0-9]+/g,'');}
+const artistNameIndex=new Map();
+function artistKey(value){const key=normalizeKey(value);return key==='theveronica'?'theveronicas':key;}
+function nameQuality(value){
+  const words=String(value||'').trim().split(/\s+/).filter(Boolean);
+  const titleCase=words.filter(word=>word[0]===word[0].toUpperCase()&&word.slice(1)===word.slice(1).toLowerCase()).length;
+  const lower=String(value||'')===String(value||'').toLowerCase();
+  const upper=String(value||'').length>3&&String(value||'')===String(value||'').toUpperCase();
+  return titleCase-(lower?2:0)-(upper?3:0);
+}
+function canonicalArtistName(value){
+  const key=artistKey(value);
+  if(key==='theveronicas')return "The Veronica's";
+  if(key==='dmas')return "DMA'S";
+  return artistNameIndex.get(key)||decodeEntities(value).trim();
+}
+function buildArtistNameIndex(rows){
+  artistNameIndex.clear();
+  for(const row of rows)for(const value of [row.artist,row.original]){
+    const decoded=decodeEntities(value).trim(), key=artistKey(decoded);
+    if(!key||key==='theveronicas'||key==='dmas')continue;
+    const prior=artistNameIndex.get(key);
+    if(!prior||nameQuality(decoded)>nameQuality(prior))artistNameIndex.set(key,decoded);
+  }
+}
 function rowKey(row){return [row.artist,row.song,row.original,String(year(row))].map(normalizeKey).join('|');}
 function rowQuality(row){
   const names=[row.artist,row.song,row.original].map(value=>String(value||'').trim());
@@ -25,6 +49,8 @@ function dedupeRows(rows){
   for(const input of rows){
     const row={...input};
     for(const field of ['song','artist','original','title'])row[field]=decodeEntities(row[field]);
+    row.artist=canonicalArtistName(row.artist);
+    row.original=canonicalArtistName(row.original);
     if(/^\s*behind\b/i.test(row.title||''))continue;
     const key=rowKey(row), prior=unique.get(key);
     if(!prior){unique.set(key,row);continue;}
@@ -75,23 +101,23 @@ function pitchStatus(row) {
 function artistMap() {
   const map=new Map();
   for(const row of covers){
-    const key=row.artist.trim();
+    const key=artistKey(row.artist);
     if(!map.has(key))map.set(key,[]);
     map.get(key).push(row);
   }
-  return [...map].map(([name,sessions])=>({name,sessions:[...sessions].sort(compareNewest),originals:new Set(sessions.map(row=>row.original)).size}));
+  return [...map].map(([,sessions])=>({name:canonicalArtistName(sessions[0].artist),sessions:[...sessions].sort(compareNewest),originals:new Set(sessions.map(row=>artistKey(row.original))).size}));
 }
 function artistsByOriginal() {
   const map=new Map();
   for(const row of covers){
-    const key=row.original.trim();
+    const key=artistKey(row.original);
     if(!map.has(key))map.set(key,[]);
     map.get(key).push(row);
   }
-  return map;
+  return new Map([...map.values()].map(rows=>[canonicalArtistName(rows[0].original),rows]));
 }
-function profileName(name){return `<a class="artist-name-link" href="artist-lookup.html?artist=${encodeURIComponent(name)}">${esc(decodeEntities(name))}</a>`;}
-function artistLink(name,label='VIEW PROFILE') { return `<a class="mini-link" href="artist-lookup.html?artist=${encodeURIComponent(name)}">${label}</a>`; }
+function profileName(name){const canonical=canonicalArtistName(name);return `<a class="artist-name-link" href="artist-lookup.html?artist=${encodeURIComponent(canonical)}">${esc(canonical)}</a>`;}
+function artistLink(name,label='VIEW PROFILE') { return `<a class="mini-link" href="artist-lookup.html?artist=${encodeURIComponent(canonicalArtistName(name))}">${label}</a>`; }
 function pitchBadge(status) { return `<span class="pitch-badge ${status.className}">${esc(status.label)}</span>`; }
 
 function initCovers(){
@@ -147,8 +173,10 @@ function coveredSongsTable(rows){
   return `<div class="table-wrap profile-table"><table><thead><tr><th>SONG NAME</th><th>COVERING ARTIST</th><th>DATE</th><th>YEAR</th><th></th></tr></thead><tbody>${rows.map(row=>`<tr><td>${esc(row.song)}</td><td>${profileName(row.artist)}</td><td>${displayDate(row,{short:true})}</td><td>${year(row)}</td><td><button class="watch-btn" data-id="${esc(row.youtubeId)}" data-song="${esc(row.song)}" data-artist="${esc(row.artist)}" data-original="${esc(row.original)}" data-year="${year(row)}" aria-label="Watch ${esc(row.song)}">▶</button></td></tr>`).join('')}</tbody></table></div>`;
 }
 function openArtist(name){
-  const own=covers.filter(row=>row.artist.toLowerCase()===name.toLowerCase()).sort(compareNewest);
-  const covered=covers.filter(row=>row.original.toLowerCase()===name.toLowerCase()).sort(compareNewest);
+  name=canonicalArtistName(name);
+  const key=artistKey(name);
+  const own=covers.filter(row=>artistKey(row.artist)===key).sort(compareNewest);
+  const covered=covers.filter(row=>artistKey(row.original)===key).sort(compareNewest);
   const last=own[0]||null, status=pitchStatus(last), profile=$('#artistProfile');
   const age=last&&exactDate(last)?elapsed(last.date)?.label:'Exact date unavailable';
   const referrer=new URL(document.referrer||location.href,location.href);
@@ -164,18 +192,18 @@ function openArtist(name){
 function initLookup(){
   const input=$('#lookupSearch'), suggestions=$('#artistSuggestions');
   if(!input||!suggestions)return;
-  const names=[...new Set(covers.flatMap(row=>[row.artist,row.original]).filter(Boolean))].sort((a,b)=>a.localeCompare(b));
+  const names=[...new Set(covers.flatMap(row=>[row.artist,row.original]).filter(Boolean).map(canonicalArtistName))].sort((a,b)=>a.localeCompare(b));
   function render(){
     const q=input.value.trim().toLowerCase();
     if(!q){suggestions.innerHTML='';return;}
     const matches=names.filter(name=>name.toLowerCase().includes(q)).slice(0,8);
-    suggestions.innerHTML=matches.map(name=>`<button class="suggestion" data-name="${esc(name)}">${esc(name)}<span>${covers.filter(row=>row.artist.toLowerCase()===name.toLowerCase()).length} sessions</span></button>`).join('');
+    suggestions.innerHTML=matches.map(name=>`<button class="suggestion" data-name="${esc(name)}">${esc(name)}<span>${covers.filter(row=>artistKey(row.artist)===artistKey(name)).length} sessions</span></button>`).join('');
     if(!matches.length)suggestions.innerHTML='<p class="empty-note">No artists match that name.</p>';
   }
   input.addEventListener('input',render);
   suggestions.addEventListener('click',event=>{const button=event.target.closest('.suggestion');if(button){input.value=button.dataset.name;suggestions.innerHTML='';openArtist(button.dataset.name);}});
   const initial=new URLSearchParams(location.search).get('artist');
-  if(initial){input.value=initial;const found=names.find(name=>name.toLowerCase()===initial.toLowerCase());if(found)openArtist(found);else render();}
+  if(initial){input.value=canonicalArtistName(initial);const found=names.find(name=>artistKey(name)===artistKey(initial));if(found)openArtist(found);else render();}
 }
 
 function initBooking(){
@@ -203,7 +231,10 @@ function openVideo(button){
 
 function boot(){
   fetch('data/covers.json').then(response=>response.json()).then(rows=>{
+    buildArtistNameIndex(rows);
     covers=dedupeRows(rows);
+    const updated=latest(covers);
+    if($('#updatedDate')&&updated)$('#updatedDate').textContent=displayDate(updated,{short:true});
     if(page==='covers')initCovers();
     if(page==='artists')initArtists();
     if(page==='lookup')initLookup();
