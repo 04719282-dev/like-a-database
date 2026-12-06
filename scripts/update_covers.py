@@ -9,6 +9,7 @@ import urllib.request
 from datetime import datetime
 from pathlib import Path
 from zoneinfo import ZoneInfo
+from archive_utils import artist_key, dedupe_records, normalize
 
 DATA = Path("data/covers.json")
 CHANNEL_ID = "UCd2KNtfphz8HvYzM4pwtHmg"  # verified triple j channel
@@ -44,15 +45,15 @@ def au_date(value):
 
 
 def main():
-    rows = json.loads(DATA.read_text(encoding="utf-8"))
+    rows = dedupe_records(json.loads(DATA.read_text(encoding="utf-8")))
     known = {row.get("youtubeId") for row in rows if row.get("youtubeId")}
-    by_song = {(r.get("artist", "").casefold(), r.get("song", "").casefold()): r for r in rows}
+    by_song = {(artist_key(r.get("artist")), normalize(r.get("song"))): r for r in rows}
     additions, unmatched = [], []
     for item in api_search():
         video_id = item.get("id", {}).get("videoId")
         snippet = item.get("snippet", {})
         title = snippet.get("title", "")
-        if not video_id or video_id in known or "like a version" not in title.lower():
+        if not video_id or video_id in known or "like a version" not in title.lower() or re.match(r"^\s*behind\b", title, re.I):
             continue
         parsed = parse_title(title)
         if not parsed:
@@ -68,16 +69,14 @@ def main():
             "song": song, "artist": artist, "original": original,
             "date": date, "youtubeId": video_id, "title": title,
         }
-        existing = by_song.get((artist.casefold(), song.casefold()))
+        existing = by_song.get((artist_key(artist), normalize(song)))
         if existing:
             existing["youtubeId"] = video_id
             existing["title"] = title
         else:
             additions.append(record)
-    if additions:
-        rows.extend(additions)
-        rows.sort(key=lambda row: row["date"], reverse=True)
-        DATA.write_text(json.dumps(rows, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    rows = dedupe_records([*rows, *additions])
+    DATA.write_text(json.dumps(rows, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
     print(f"Added {len(additions)} new cover(s).")
     if unmatched:
         print("Titles needing manual metadata review:", file=sys.stderr)

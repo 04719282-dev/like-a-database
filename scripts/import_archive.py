@@ -8,6 +8,7 @@ import urllib.request
 from datetime import datetime
 from pathlib import Path
 from zoneinfo import ZoneInfo
+from archive_utils import artist_key, dedupe_records, normalize
 
 DATA = Path("data/covers.json")
 CHANNEL_ID = "UCd2KNtfphz8HvYzM4pwtHmg"
@@ -51,9 +52,9 @@ def pages(endpoint, key, **params):
 
 
 def main():
-    rows = json.loads(DATA.read_text(encoding="utf-8"))
+    rows = dedupe_records(json.loads(DATA.read_text(encoding="utf-8")))
     by_id = {r.get("youtubeId"): r for r in rows if r.get("youtubeId")}
-    by_song_year = {(r.get("artist", "").casefold(), r.get("song", "").casefold(), int(r.get("coveredYear") or r.get("date", "0000")[:4])): r for r in rows}
+    by_song_year = {(artist_key(r.get("artist")), normalize(r.get("song")), int(r.get("coveredYear") or r.get("date", "0000")[:4])): r for r in rows}
     playlists = []
     for page in pages("playlists", "items", part="snippet", channelId=CHANNEL_ID, maxResults=50):
         for item in page.get("items", []):
@@ -76,7 +77,7 @@ def main():
                 vid = video["id"]
                 snippet = video.get("snippet", {})
                 title = snippet.get("title", "")
-                if vid in by_id or "like a version" not in title.lower():
+                if vid in by_id or "like a version" not in title.lower() or re.match(r"^\s*behind\b", title, re.I):
                     continue
                 parsed = parse_title(title)
                 if not parsed:
@@ -87,16 +88,16 @@ def main():
                           "date":au_date(snippet["publishedAt"]) if snippet.get("publishedAt") else "",
                           "coveredYear":covered_year, "youtubeId":vid, "title":title}
                 if record["date"]:
-                    existing = by_song_year.get((artist.casefold(), song.casefold(), covered_year))
+                    existing = by_song_year.get((artist_key(artist), normalize(song), covered_year))
                     if existing:
                         existing["youtubeId"] = vid
                         existing["title"] = title
                     else:
                         rows.append(record)
-                        by_song_year[(artist.casefold(), song.casefold(), covered_year)] = record
+                        by_song_year[(artist_key(artist), normalize(song), covered_year)] = record
                     by_id[vid] = record
                     reviewed += 1
-    rows.sort(key=lambda row: row["date"], reverse=True)
+    rows = dedupe_records(rows)
     DATA.write_text(json.dumps(rows, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
     print(f"Imported {reviewed} covers from {len(playlists)} yearly playlist(s).")
 
