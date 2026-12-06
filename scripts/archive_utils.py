@@ -10,7 +10,11 @@ def normalize(value):
 
 def artist_key(value):
     key = normalize(value)
-    return "theveronicas" if key == "theveronica" else key
+    if key == "theveronica":
+        return "theveronicas"
+    if key == "dma":
+        return "dmas"
+    return key
 
 
 def canonical_artist(value):
@@ -18,7 +22,7 @@ def canonical_artist(value):
     if key == "theveronicas":
         return "The Veronica's"
     if key == "dmas":
-        return "DMA'S"
+        return "DMA's"
     return str(value or "").strip()
 
 
