@@ -14,7 +14,7 @@ function decodeEntities(value){
 }
 function normalizeKey(value){return decodeEntities(value).normalize('NFKD').replace(/[\u0300-\u036f]/g,'').toLowerCase().replace(/[^a-z0-9]+/g,'');}
 const artistNameIndex=new Map();
-function artistKey(value){const key=normalizeKey(value);return key==='theveronica'?'theveronicas':key;}
+function artistKey(value){const key=normalizeKey(value);if(key==='theveronica')return 'theveronicas';if(key==='dma')return 'dmas';return key;}
 function nameQuality(value){
   const words=String(value||'').trim().split(/\s+/).filter(Boolean);
   const titleCase=words.filter(word=>word[0]===word[0].toUpperCase()&&word.slice(1)===word.slice(1).toLowerCase()).length;
@@ -25,7 +25,7 @@ function nameQuality(value){
 function canonicalArtistName(value){
   const key=artistKey(value);
   if(key==='theveronicas')return "The Veronica's";
-  if(key==='dmas')return "DMA'S";
+  if(key==='dmas')return "DMA's";
   return artistNameIndex.get(key)||decodeEntities(value).trim();
 }
 function buildArtistNameIndex(rows){
