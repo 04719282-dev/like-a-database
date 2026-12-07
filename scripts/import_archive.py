@@ -15,6 +15,13 @@ CHANNEL_ID = "UCd2KNtfphz8HvYzM4pwtHmg"
 API_KEY = os.environ.get("YOUTUBE_API_KEY")
 BASE = "https://www.googleapis.com/youtube/v3/"
 
+# Backfill known Like A Version videos that may be missing from the channel's yearly playlists.
+MANUAL_BACKFILL = [
+    {"song": "Adam's Song", "artist": "Nick Ward", "original": "blink-182",
+     "date": "2022-03-03", "coveredYear": 2022, "youtubeId": "9BWgcyJHGhw",
+     "title": "# Nick Ward covers blink-182 'Adam's Song' Ft. E^ST for Like A Version"},
+]
+
 
 def get(endpoint, **params):
     if not API_KEY:
@@ -55,6 +62,13 @@ def pages(endpoint, key, **params):
 def main():
     rows = dedupe_records(json.loads(DATA.read_text(encoding="utf-8")))
     by_id = {r.get("youtubeId"): r for r in rows if r.get("youtubeId")}
+    for record in MANUAL_BACKFILL:
+        existing = by_id.get(record["youtubeId"])
+        if existing:
+            existing.update(record)
+        else:
+            rows.append(record.copy())
+            by_id[record["youtubeId"]] = rows[-1]
     by_song_year = {(artist_key(r.get("artist")), normalize(r.get("song")), int(r.get("coveredYear") or r.get("date", "0000")[:4])): r for r in rows}
     playlists = []
     for page in pages("playlists", "items", part="snippet", channelId=CHANNEL_ID, maxResults=50):
