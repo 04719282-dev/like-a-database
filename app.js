@@ -69,12 +69,14 @@ const year = row => Number(row.coveredYear || String(row.date || '').slice(0,4))
 const exactDate = row => row.datePrecision !== 'year' && /^\d{4}-\d{2}-\d{2}$/.test(row.date || '');
 let covers = [];
 let hottestIndex = new Map();
+let hottestRows = [];
 
 function normalizeSong(value){
   return normalizeKey(String(value||'').replace(/\s*[\[({]\s*(?:triple\s+j\s+)?like\s+a\s+version[^)\]}]*[\])}]\s*$/i,''));
 }
 function buildHottestIndex(rows){
   hottestIndex=new Map();
+  hottestRows=rows;
   for(const entry of rows){
     if(!['annual','like-a-version'].includes(entry.kind))continue;
     const key=`${artistKey(entry.artist)}|${normalizeSong(entry.song)}`;
@@ -243,6 +245,86 @@ function initArtists(){
   search.addEventListener('input',render);render();
 }
 
+function initSongFinder(){
+  if(page!=='song-finder')return;
+  const search=$('#songFinderSearch'), sort=$('#songFinderSort'), rows=$('#songFinderRows');
+  if(!search||!sort||!rows)return;
+  const annualRows=hottestRows.filter(entry=>entry.kind==='annual'&&/^\d{4}$/.test(String(entry.countdown??entry.year)));
+  if(!annualRows.length){
+    $('#songFinderCount').textContent='The annual Hottest 100 index is not available yet. Run the archive update to load it.';
+    $('#songFinderEmpty').textContent='Annual chart data has not been loaded yet.';
+    $('#songFinderEmpty').hidden=false;
+    $('#loadMoreSongs').hidden=true;
+    return;
+  }
+
+  const coveredSongs=new Set(covers.map(row=>`${artistKey(row.original)}|${normalizeSong(row.song)}`));
+  const artistYearCounts=new Map();
+  for(const entry of annualRows){
+    const key=`${artistKey(entry.artist)}|${Number(entry.year)}`;
+    artistYearCounts.set(key,(artistYearCounts.get(key)||0)+1);
+  }
+  const originalHistory=new Map();
+  for(const row of covers){
+    const key=artistKey(row.original), record=originalHistory.get(key)||{count:0,last:null};
+    record.count++;
+    if(!record.last||String(row.date||'').localeCompare(String(record.last.date||''))>0)record.last=row;
+    originalHistory.set(key,record);
+  }
+
+  const candidates=new Map();
+  for(const entry of annualRows){
+    const key=`${artistKey(entry.artist)}|${normalizeSong(entry.song)}`;
+    if(coveredSongs.has(key))continue;
+    if(!candidates.has(key))candidates.set(key,{artist:canonicalArtistName(entry.artist),song:decodeEntities(entry.song),appearances:[]});
+    candidates.get(key).appearances.push(entry);
+  }
+  const currentYear=Number(new Intl.DateTimeFormat('en-AU',{timeZone:'Australia/Sydney',year:'numeric'}).format(new Date()));
+  const ranked=[...candidates.values()].map(candidate=>{
+    const history=originalHistory.get(artistKey(candidate.artist))||{count:0,last:null};
+    const historyMonths=history.last?(exactDate(history.last)?elapsed(history.last.date).months:Math.max(0,(currentYear-year(history.last))*12)):0;
+    const staleFactor=Math.min(1,Math.max(0,(historyMonths-12)/36));
+    const historyBoost=1+Math.min(.3,Math.log2(1+history.count)*.08*staleFactor);
+    let rawScore=0;
+    for(const entry of candidate.appearances){
+      const chartYear=Number(entry.year||entry.countdown), rank=Math.max(1,Math.min(100,Number(entry.rank)||100));
+      const repeatCount=artistYearCounts.get(`${artistKey(entry.artist)}|${chartYear}`)||1;
+      const positionWeight=.5+.5*((101-rank)/100);
+      const recencyWeight=Math.pow(.78,Math.max(0,currentYear-chartYear));
+      const repeatBoost=1+Math.min(.36,Math.max(0,repeatCount-1)*.12);
+      rawScore+=positionWeight*recencyWeight*repeatBoost*historyBoost;
+    }
+    const latest=[...candidate.appearances].sort((a,b)=>Number(b.year)-Number(a.year)||Number(a.rank)-Number(b.rank))[0];
+    return {...candidate,history,latest,rawScore,years:[...new Set(candidate.appearances.map(entry=>Number(entry.year)))].sort((a,b)=>a-b),latestArtistCount:artistYearCounts.get(`${artistKey(candidate.artist)}|${Number(latest.year)}`)||1};
+  });
+  const maxScore=Math.max(1,...ranked.map(item=>item.rawScore));
+  ranked.forEach(item=>item.score=Math.round(item.rawScore/maxScore*100));
+  const years=[...new Set(annualRows.map(entry=>Number(entry.year)))].sort((a,b)=>a-b);
+  $('#songFinderYears').textContent=years.length?`${years[0]}–${years[years.length-1]} · ${years.length} annual countdowns`:'';
+  let shown=50;
+  function render(){
+    const query=search.value.trim().toLowerCase();
+    let list=ranked.filter(item=>`${item.song} ${item.artist} ${item.years.join(' ')}`.toLowerCase().includes(query));
+    if(sort.value==='recent')list.sort((a,b)=>Number(b.latest.year)-Number(a.latest.year)||Number(a.latest.rank)-Number(b.latest.rank));
+    else if(sort.value==='artist')list.sort((a,b)=>a.artist.localeCompare(b.artist)||a.song.localeCompare(b.song));
+    else if(sort.value==='song')list.sort((a,b)=>a.song.localeCompare(b.song)||a.artist.localeCompare(b.artist));
+    else list.sort((a,b)=>b.rawScore-a.rawScore||Number(b.latest.year)-Number(a.latest.year));
+    $('#songFinderCount').textContent=`${list.length.toLocaleString()} uncovered ${list.length===1?'song':'songs'} found`;
+    rows.innerHTML=list.slice(0,shown).map(item=>{
+      const recent=item.history.last?`last ${displayDate(item.history.last,{short:true})}`:'no covers in archive';
+      const history=item.history.count?`${item.history.count} ${item.history.count===1?'cover':'covers'} · ${recent}`:'No covers in archive';
+      const repeat=item.latestArtistCount>1?`<small>${item.latestArtistCount} songs by artist in ${item.latest.year}</small>`:'';
+      return `<tr><td class="finder-song">${esc(item.song)}</td><td>${profileName(item.artist)}</td><td><strong>${item.latest.year} · #${item.latest.rank}</strong>${repeat}</td><td>${item.years.join(', ')}</td><td>${esc(history)}</td><td><span class="finder-score">${item.score}</span></td></tr>`;
+    }).join('');
+    $('#songFinderEmpty').hidden=list.length>0;
+    $('#loadMoreSongs').hidden=shown>=list.length;
+  }
+  search.addEventListener('input',()=>{shown=50;render();});
+  sort.addEventListener('change',()=>{shown=50;render();});
+  $('#loadMoreSongs').addEventListener('click',()=>{shown+=50;render();});
+  render();
+}
+
 function sessionTable(rows){
   if(!rows.length)return '<p class="empty-note">No Like A Version sessions listed.</p>';
   return `<div class="table-wrap profile-table"><table><thead><tr><th>SONG NAME</th><th>ORIGINALLY RECORDED BY</th><th>DATE</th><th>YEAR</th><th></th></tr></thead><tbody>${rows.map(row=>`<tr><td><span>${esc(row.song)}</span>${hottestBadges(row)}</td><td>${profileName(row.original)}</td><td>${displayDate(row,{short:true})}</td><td>${year(row)}</td><td><button class="watch-btn" data-id="${esc(row.youtubeId)}" data-song="${esc(row.song)}" data-artist="${esc(row.artist)}" data-original="${esc(row.original)}" data-year="${year(row)}" aria-label="Watch ${esc(row.song)}">▶</button></td></tr>`).join('')}</tbody></table></div>`;
@@ -322,6 +404,7 @@ function boot(){
     if(page==='artists')initArtists();
     if(page==='lookup')initLookup();
     if(page==='booking')initBooking();
+    if(page==='song-finder')initSongFinder();
   }).catch(()=>{
     const target=$('#coverCount')||$('#artistDirectoryCount');
   if(target)target.textContent='Archive unavailable.';

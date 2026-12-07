@@ -1,0 +1,20 @@
+<!doctype html>
+<html lang="en"><head>
+  <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="theme-color" content="#171717"><title>Song Finder — Like A Version Database</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin><link href="https://fonts.googleapis.com/css2?family=DM+Mono:wght@400;500&family=DM+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet"><link rel="stylesheet" href="style.css">
+</head><body data-page="song-finder">
+  <header class="topbar"><a class="brand" href="index.html"><span class="brand-mark">j</span><span>LIKE A<br>VERSION DATABASE</span></a><nav><a href="index.html">COVERS DATABASE</a><a class="active" href="song-finder.html">SONG FINDER</a><a href="artist-lookup.html">ARTIST LOOKUP</a><a href="booking-research.html">BOOKING RESEARCH</a><a href="artists.html">ARTISTS DATABASE</a></nav></header>
+  <main>
+    <section class="page-hero"><p class="eyebrow">SONG FINDER</p><h1>Find the next <em>cover.</em></h1><p>Annual Hottest 100 songs that haven’t yet appeared in a Like A Version. A shortlist of songs listeners already know.</p></section>
+    <section class="song-finder-intro"><div><span class="card-label">HOW THE LIST IS RANKED</span><p>Recent chart appearances and higher chart positions rank strongly. Songs get a small lift when their artist had multiple entries in that year’s countdown, or when the original artist has several older Like A Version covers.</p></div><div class="song-finder-note"><strong>ANNUAL COUNTDOWNS ONLY</strong><span>Special lists, including Hottest 100 Like A Version 2023, are excluded.</span></div></section>
+    <section class="content-section song-finder-section"><div class="section-head"><div><p class="eyebrow">UNCOVERED SONGS</p><h2>A shortlist with <em>audience history.</em></h2></div></div>
+      <div class="controls song-finder-controls"><label class="searchbox"><span>⌕</span><input id="songFinderSearch" type="search" placeholder="Search songs or artists…" autocomplete="off"></label><label class="select-wrap"><span>SORT</span><select id="songFinderSort"><option value="score">Top suggestions</option><option value="recent">Latest chart appearance</option><option value="artist">Artist A–Z</option><option value="song">Song A–Z</option></select></label></div>
+      <div class="result-line"><span id="songFinderCount">Loading the Hottest 100 index…</span><span id="songFinderYears"></span></div>
+      <div class="table-wrap"><table class="song-finder-table"><thead><tr><th>SONG</th><th>ORIGINAL ARTIST</th><th>LATEST H100</th><th>H100 YEARS</th><th>ARTIST’S COVER HISTORY</th><th>PICK SCORE</th></tr></thead><tbody id="songFinderRows"></tbody></table><div class="empty" id="songFinderEmpty" hidden>No uncovered songs match your search.</div></div>
+      <div class="load-more-wrap"><button id="loadMoreSongs" class="load-more">MORE SONGS <span>↓</span></button></div>
+      <p class="song-finder-footnote">Matches use original artist and song title from the Like A Version archive. Scores are relative recommendations, not a prediction of audience response.</p>
+    </section>
+  </main>
+  <footer><a class="brand" href="index.html"><span class="brand-mark">j</span><span>LIKE A<br>VERSION DATABASE</span></a><span>Song ideas from the annual Hottest 100 archive</span><a href="https://www.abc.net.au/triplej/hottest100/archive/" target="_blank" rel="noreferrer">Hottest 100 ARCHIVE</a></footer>
+  <script src="app.js"></script>
+</body></html>
