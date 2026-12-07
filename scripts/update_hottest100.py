@@ -8,7 +8,7 @@ from pathlib import Path
 from urllib.parse import quote_plus
 
 from selenium import webdriver
-from selenium.common.exceptions import StaleElementReferenceException, TimeoutException
+from selenium.common.exceptions import NoSuchElementException, StaleElementReferenceException, TimeoutException
 from selenium.webdriver.chrome.options import Options
 from selenium.webdriver.common.by import By
 from selenium.webdriver.support import expected_conditions as EC
@@ -16,7 +16,10 @@ from selenium.webdriver.support.ui import Select, WebDriverWait
 
 OUTPUT = Path("data/hottest100.json")
 BASE = "https://www.abc.net.au/triplej/hottest100/archive/search/?year="
-CHARTS = [(str(year), "annual") for year in range(1993, date.today().year + 1)] + [("2023 (Like A Version)", "like-a-version")]
+# Each annual countdown takes place in January of the following year. Only
+# request completed calendar years; the in-progress year's archive page may
+# expose a partial table and a different set of country filters.
+CHARTS = [(str(year), "annual") for year in range(1993, date.today().year)] + [("2023 (Like A Version)", "like-a-version")]
 
 
 def table_rows(driver):
@@ -59,7 +62,7 @@ def select_and_wait(driver, option_value):
             lambda browser: browser.find_element(By.CSS_SELECTOR, "#main table tbody").get_attribute("innerHTML") != before
         )
         return table_rows(driver)
-    except (TimeoutException, StaleElementReferenceException):
+    except (NoSuchElementException, TimeoutException, StaleElementReferenceException):
         return table_rows(driver)
 
 
