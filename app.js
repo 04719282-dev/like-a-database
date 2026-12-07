@@ -68,6 +68,30 @@ function dedupeRows(rows){
 const year = row => Number(row.coveredYear || String(row.date || '').slice(0,4));
 const exactDate = row => row.datePrecision !== 'year' && /^\d{4}-\d{2}-\d{2}$/.test(row.date || '');
 let covers = [];
+let hottestIndex = new Map();
+
+function normalizeSong(value){
+  return normalizeKey(String(value||'').replace(/\s*[\[({]\s*(?:triple\s+j\s+)?like\s+a\s+version[^)\]}]*[\])}]\s*$/i,''));
+}
+function buildHottestIndex(rows){
+  hottestIndex=new Map();
+  for(const entry of rows){
+    if(!['annual','like-a-version'].includes(entry.kind))continue;
+    const key=`${artistKey(entry.artist)}|${normalizeSong(entry.song)}`;
+    if(!hottestIndex.has(key))hottestIndex.set(key,[]);
+    hottestIndex.get(key).push(entry);
+  }
+  for(const entries of hottestIndex.values())entries.sort((a,b)=>a.year-b.year||a.rank-b.rank);
+}
+function hottestBadges(row){
+  const entries=hottestIndex.get(`${artistKey(row.artist)}|${normalizeSong(row.song)}`)||[];
+  return entries.length?`<span class="chart-badges">${entries.map(entry=>{
+    const isLav=entry.kind==='like-a-version';
+    const label=isLav?`Hottest 100 Like A Version 2023, number ${entry.rank}`:`Hottest 100 ${entry.year}, number ${entry.rank}`;
+    const mark=isLav?'<span class="chart-mark chart-mark-lav"><span>LAV</span><b>100</b></span>':'<span class="chart-mark chart-mark-annual"><span>H</span><b>100</b></span>';
+    return `<a class="chart-badge ${isLav?'lav-chart':'annual-chart'}" href="${esc(entry.url)}" target="_blank" rel="noreferrer" title="${esc(label)}" aria-label="${esc(label)}">${mark}</a>`;
+  }).join('')}</span>`:'';
+}
 
 function dateValue(row) { return row?.date ? new Date(`${row.date}T12:00:00Z`) : null; }
 function displayDate(row, {short=false}={}) {
@@ -133,7 +157,7 @@ function initCovers(){
     if(sort.value==='song')list.sort((a,b)=>a.song.localeCompare(b.song));
     if(sort.value==='artist')list.sort((a,b)=>a.artist.localeCompare(b.artist));
     $('#coverCount').textContent=`${list.length} ${list.length===1?'cover':'covers'} found`;
-    rows.innerHTML=list.slice(0,shown).map(row=>`<tr><td>${esc(row.song)}</td><td>${profileName(row.artist)}</td><td>${profileName(row.original)}</td><td>${year(row)}</td><td><button class="watch-btn" data-id="${esc(row.youtubeId)}" data-song="${esc(row.song)}" data-artist="${esc(row.artist)}" data-original="${esc(row.original)}" data-year="${year(row)}" aria-label="Watch ${esc(row.song)}">▶</button></td></tr>`).join('');
+    rows.innerHTML=list.slice(0,shown).map(row=>`<tr><td><span>${esc(row.song)}</span>${hottestBadges(row)}</td><td>${profileName(row.artist)}</td><td>${profileName(row.original)}</td><td>${year(row)}</td><td><button class="watch-btn" data-id="${esc(row.youtubeId)}" data-song="${esc(row.song)}" data-artist="${esc(row.artist)}" data-original="${esc(row.original)}" data-year="${year(row)}" aria-label="Watch ${esc(row.song)}">▶</button></td></tr>`).join('');
     $('#coverEmpty').hidden=list.length>0;
     $('#loadMoreCovers').hidden=shown>=list.length;
   }
@@ -166,11 +190,11 @@ function initArtists(){
 
 function sessionTable(rows){
   if(!rows.length)return '<p class="empty-note">No Like A Version sessions listed.</p>';
-  return `<div class="table-wrap profile-table"><table><thead><tr><th>SONG NAME</th><th>ORIGINALLY RECORDED BY</th><th>DATE</th><th>YEAR</th><th></th></tr></thead><tbody>${rows.map(row=>`<tr><td>${esc(row.song)}</td><td>${profileName(row.original)}</td><td>${displayDate(row,{short:true})}</td><td>${year(row)}</td><td><button class="watch-btn" data-id="${esc(row.youtubeId)}" data-song="${esc(row.song)}" data-artist="${esc(row.artist)}" data-original="${esc(row.original)}" data-year="${year(row)}" aria-label="Watch ${esc(row.song)}">▶</button></td></tr>`).join('')}</tbody></table></div>`;
+  return `<div class="table-wrap profile-table"><table><thead><tr><th>SONG NAME</th><th>ORIGINALLY RECORDED BY</th><th>DATE</th><th>YEAR</th><th></th></tr></thead><tbody>${rows.map(row=>`<tr><td><span>${esc(row.song)}</span>${hottestBadges(row)}</td><td>${profileName(row.original)}</td><td>${displayDate(row,{short:true})}</td><td>${year(row)}</td><td><button class="watch-btn" data-id="${esc(row.youtubeId)}" data-song="${esc(row.song)}" data-artist="${esc(row.artist)}" data-original="${esc(row.original)}" data-year="${year(row)}" aria-label="Watch ${esc(row.song)}">▶</button></td></tr>`).join('')}</tbody></table></div>`;
 }
 function coveredSongsTable(rows){
   if(!rows.length)return '<p class="empty-note">No Like A Version covers of this artist’s songs listed.</p>';
-  return `<div class="table-wrap profile-table"><table><thead><tr><th>SONG NAME</th><th>COVERING ARTIST</th><th>DATE</th><th>YEAR</th><th></th></tr></thead><tbody>${rows.map(row=>`<tr><td>${esc(row.song)}</td><td>${profileName(row.artist)}</td><td>${displayDate(row,{short:true})}</td><td>${year(row)}</td><td><button class="watch-btn" data-id="${esc(row.youtubeId)}" data-song="${esc(row.song)}" data-artist="${esc(row.artist)}" data-original="${esc(row.original)}" data-year="${year(row)}" aria-label="Watch ${esc(row.song)}">▶</button></td></tr>`).join('')}</tbody></table></div>`;
+  return `<div class="table-wrap profile-table"><table><thead><tr><th>SONG NAME</th><th>COVERING ARTIST</th><th>DATE</th><th>YEAR</th><th></th></tr></thead><tbody>${rows.map(row=>`<tr><td><span>${esc(row.song)}</span>${hottestBadges(row)}</td><td>${profileName(row.artist)}</td><td>${displayDate(row,{short:true})}</td><td>${year(row)}</td><td><button class="watch-btn" data-id="${esc(row.youtubeId)}" data-song="${esc(row.song)}" data-artist="${esc(row.artist)}" data-original="${esc(row.original)}" data-year="${year(row)}" aria-label="Watch ${esc(row.song)}">▶</button></td></tr>`).join('')}</tbody></table></div>`;
 }
 function openArtist(name){
   name=canonicalArtistName(name);
@@ -185,7 +209,7 @@ function openArtist(name){
     <div class="profile-stats"><article><span>SESSIONS</span><strong>${own.length}</strong></article><article><span>LAST IN THE STUDIO</span><strong>${displayDate(last)}</strong><small>${last?esc(age):'No sessions recorded'}</small></article><article><span>PITCH STATUS</span><strong class="status-value ${status.className}">${esc(status.label)}</strong><small>${last?`${own.length} ${own.length===1?'session':'sessions'} in this archive`:'Studio history not found'}</small></article></div>
     <section class="profile-block"><div class="section-head"><div><p class="eyebrow">THEIR OWN LIKE A VERSION SESSIONS</p><h3>When they were <em>in studio.</em></h3></div></div>${sessionTable(own)}</section>
     <section class="profile-block"><div class="section-head"><div><p class="eyebrow">COVERS OF THEIR SONGS</p><h3>Who covered <em>their music?</em></h3></div></div>${coveredSongsTable(covered)}</section>
-    <section class="profile-block all-appearances"><div class="section-head"><div><p class="eyebrow">FULL ARTIST DATABASE</p><h3>Every listed <em>appearance.</em></h3></div></div><div class="appearance-list">${own.map(row=>`<article><span class="appearance-type">COVERING ARTIST</span><strong>${esc(row.song)}</strong><span>Originally recorded by ${profileName(row.original)}</span><time>${displayDate(row,{short:true})} · ${year(row)}</time></article>`).join('')}${covered.map(row=>`<article><span class="appearance-type">ORIGINAL ARTIST</span><strong>${esc(row.song)}</strong><span>Covered by ${profileName(row.artist)}</span><time>${displayDate(row,{short:true})} · ${year(row)}</time></article>`).join('')}${!own.length&&!covered.length?'<p class="empty-note">No entries yet.</p>':''}</div></section>`;
+    <section class="profile-block all-appearances"><div class="section-head"><div><p class="eyebrow">FULL ARTIST DATABASE</p><h3>Every listed <em>appearance.</em></h3></div></div><div class="appearance-list">${own.map(row=>`<article><span class="appearance-type">COVERING ARTIST</span><strong class="appearance-song">${esc(row.song)}${hottestBadges(row)}</strong><span>Originally recorded by ${profileName(row.original)}</span><time>${displayDate(row,{short:true})} · ${year(row)}</time></article>`).join('')}${covered.map(row=>`<article><span class="appearance-type">ORIGINAL ARTIST</span><strong class="appearance-song">${esc(row.song)}${hottestBadges(row)}</strong><span>Covered by ${profileName(row.artist)}</span><time>${displayDate(row,{short:true})} · ${year(row)}</time></article>`).join('')}${!own.length&&!covered.length?'<p class="empty-note">No entries yet.</p>':''}</div></section>`;
   profile.classList.remove('profile-empty');
   profile.querySelectorAll('.watch-btn').forEach(button=>button.addEventListener('click',()=>openVideo(button)));
 }
@@ -230,9 +254,13 @@ function openVideo(button){
 }
 
 function boot(){
-  fetch('data/covers.json').then(response=>response.json()).then(rows=>{
+  Promise.all([
+    fetch('data/covers.json').then(response=>{if(!response.ok)throw new Error('Archive unavailable');return response.json();}),
+    fetch('data/hottest100.json').then(response=>response.ok?response.json():[]).catch(()=>[])
+  ]).then(([rows,chartRows])=>{
     buildArtistNameIndex(rows);
     covers=dedupeRows(rows);
+    buildHottestIndex(chartRows);
     const updated=latest(covers);
     if($('#updatedDate')&&updated)$('#updatedDate').textContent=displayDate(updated,{short:true});
     if(page==='covers')initCovers();
