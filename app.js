@@ -89,8 +89,63 @@ function hottestBadges(row){
     const isLav=entry.kind==='like-a-version';
     const label=isLav?`Hottest 100 Like A Version 2023, number ${entry.rank}`:`Hottest 100 ${entry.year}, number ${entry.rank}`;
     const mark=isLav?'<span class="chart-mark chart-mark-lav"><span>LAV</span><b>100</b></span>':'<span class="chart-mark chart-mark-annual"><span>H</span><b>100</b></span>';
-    return `<a class="chart-badge ${isLav?'lav-chart':'annual-chart'}" href="${esc(entry.url)}" target="_blank" rel="noreferrer" title="${esc(label)}" aria-label="${esc(label)}">${mark}</a>`;
+    return `<a class="chart-badge ${isLav?'lav-chart':'annual-chart'}" href="${esc(entry.url)}" target="_blank" rel="noreferrer" data-tooltip="${esc(label)}" aria-label="${esc(label)}">${mark}</a>`;
   }).join('')}</span>`:'';
+}
+
+function initChartTooltips(){
+  let activeBadge=null, tooltip=null;
+  function hide(){
+    if(activeBadge?.getAttribute('aria-describedby')==='chart-badge-tooltip')activeBadge.removeAttribute('aria-describedby');
+    tooltip?.remove();
+    activeBadge=null;
+    tooltip=null;
+  }
+  function position(){
+    if(!activeBadge?.isConnected||!tooltip){hide();return;}
+    const anchor=activeBadge.getBoundingClientRect();
+    if(anchor.bottom<0||anchor.top>window.innerHeight){hide();return;}
+    const tip=tooltip.getBoundingClientRect();
+    const pad=8;
+    const left=Math.max(pad,Math.min(window.innerWidth-tip.width-pad,anchor.left+anchor.width/2-tip.width/2));
+    const above=anchor.top>=tip.height+14;
+    const top=above?anchor.top-tip.height-10:Math.min(window.innerHeight-tip.height-pad,anchor.bottom+10);
+    tooltip.classList.toggle('below',!above);
+    tooltip.style.left=`${left}px`;
+    tooltip.style.top=`${top}px`;
+    tooltip.style.setProperty('--arrow-left',`${Math.max(9,Math.min(tip.width-9,anchor.left+anchor.width/2-left))}px`);
+  }
+  function show(badge){
+    const label=badge?.dataset.tooltip;
+    if(!label)return;
+    hide();
+    activeBadge=badge;
+    tooltip=document.createElement('span');
+    tooltip.className='chart-tooltip';
+    tooltip.id='chart-badge-tooltip';
+    tooltip.setAttribute('role','tooltip');
+    tooltip.textContent=label;
+    document.body.append(tooltip);
+    badge.setAttribute('aria-describedby',tooltip.id);
+    position();
+  }
+  document.addEventListener('pointerover',event=>{
+    const badge=event.target.closest?.('.chart-badge');
+    if(badge&&badge!==activeBadge)show(badge);
+  });
+  document.addEventListener('pointerout',event=>{
+    const badge=event.target.closest?.('.chart-badge');
+    if(badge&&!badge.contains(event.relatedTarget))hide();
+  });
+  document.addEventListener('focusin',event=>{
+    const badge=event.target.closest?.('.chart-badge');
+    if(badge)show(badge);
+  });
+  document.addEventListener('focusout',event=>{
+    if(event.target.closest?.('.chart-badge'))hide();
+  });
+  document.addEventListener('scroll',position,true);
+  window.addEventListener('resize',position);
 }
 
 function dateValue(row) { return row?.date ? new Date(`${row.date}T12:00:00Z`) : null; }
@@ -277,4 +332,5 @@ function boot(){
   if(dialog)dialog.addEventListener('close',()=>$('#dialogVideo').innerHTML='');
   document.addEventListener('keydown',event=>{if((event.metaKey||event.ctrlKey)&&event.key.toLowerCase()==='k'){const input=$('#coverSearch');if(input){event.preventDefault();input.focus();}}});
 }
+initChartTooltips();
 boot();
