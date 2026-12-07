@@ -20,12 +20,19 @@ CHARTS = [(str(year), "annual") for year in range(1993, date.today().year + 1)] 
 
 
 def table_rows(driver):
+    # Read the complete table in one JavaScript call. The ABC archive refreshes
+    # its table dynamically, so fetching WebElements and then reading each
+    # cell can hit StaleElementReferenceException between calls.
+    rows = driver.execute_script("""
+        return Array.from(document.querySelectorAll('#main table tbody tr')).map(row =>
+          Array.from(row.querySelectorAll('td')).map(cell => cell.innerText.trim())
+        );
+    """)
     parsed = []
-    for row in driver.find_elements(By.CSS_SELECTOR, "#main table tbody tr"):
-        cells = row.find_elements(By.TAG_NAME, "td")
+    for cells in rows:
         if len(cells) < 4:
             continue
-        rank_text, artist, song = (cells[index].text.strip() for index in (1, 2, 3))
+        rank_text, artist, song = (cells[index].strip() for index in (1, 2, 3))
         rank_match = re.search(r"\d+", rank_text)
         if rank_match and artist and song:
             parsed.append({"rank": int(rank_match.group()), "artist": artist, "song": song})
