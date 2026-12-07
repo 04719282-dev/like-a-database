@@ -20,6 +20,9 @@ MANUAL_BACKFILL = [
     {"song": "Adam's Song", "artist": "Nick Ward", "original": "blink-182",
      "date": "2022-03-03", "coveredYear": 2022, "youtubeId": "9BWgcyJHGhw",
      "title": "# Nick Ward covers blink-182 'Adam's Song' Ft. E^ST for Like A Version"},
+    {"song": "Dumb Things", "artist": "A.B. Original", "original": "Paul Kelly",
+     "date": "2016-11-25", "coveredYear": 2016, "youtubeId": "ICcewg7fxho",
+     "title": "A.B. Original & Paul Kelly cover 'Dumb Things' for Like A Version"},
 ]
 
 
