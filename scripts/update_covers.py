@@ -31,10 +31,11 @@ def api_search():
 
 def parse_title(title):
     # Official titles usually follow: ARTIST covers ORIGINAL's 'SONG' for Like A Version.
-    match = re.search(r"^(.*?)\s+covers?\s+(.+?)\s+['‘“](.+?)['’”]\s+for Like A Version", title, re.I)
+    match = re.search(r"^\s*#?\s*(.*?)\s+covers?\s+(.+?)\s+['‘“](.+?)['’”](?:\s+Ft\.?\s+.+?)?\s+for Like A Version", title, re.I)
     if not match:
         return None
     artist, original, song = (part.strip() for part in match.groups())
+    artist = re.sub(r"^\s*#\s*", "", artist).strip()
     original = re.sub(r"(?:['’]s|’s)$", "", original).strip()
     return artist, original, song
 

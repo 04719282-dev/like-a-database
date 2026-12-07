@@ -26,10 +26,11 @@ def get(endpoint, **params):
 
 
 def parse_title(title):
-    match = re.search(r"^(.*?)\s+covers?\s+(.+?)\s+['‘“](.+?)['’”]\s+for Like A Version", title, re.I)
+    match = re.search(r"^\s*#?\s*(.*?)\s+covers?\s+(.+?)\s+['‘“](.+?)['’”](?:\s+Ft\.?\s+.+?)?\s+for Like A Version", title, re.I)
     if not match:
         return None
     artist, original, song = (part.strip() for part in match.groups())
+    artist = re.sub(r"^\s*#\s*", "", artist).strip()
     original = re.sub(r"(?:['’]s|’s)$", "", original).strip()
     return artist, original, song
 
