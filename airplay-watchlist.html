@@ -1,0 +1,20 @@
+<!doctype html>
+<html lang="en"><head>
+  <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="theme-color" content="#171717"><title>Airplay Watchlist — Like A Version Database</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin><link href="https://fonts.googleapis.com/css2?family=DM+Mono:wght@400;500&family=DM+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet"><link rel="stylesheet" href="style.css">
+</head><body data-page="airplay">
+  <header class="topbar"><a class="brand" href="index.html"><span class="brand-mark">j</span><span>LIKE A<br>VERSION DATABASE</span></a><nav><a href="index.html">COVERS DATABASE</a><a href="song-finder.html">SONG FINDER</a><a class="active" href="airplay-watchlist.html">AIRPLAY WATCHLIST</a><a href="artist-lookup.html">ARTIST LOOKUP</a><a href="booking-research.html">BOOKING RESEARCH</a><a href="artists.html">ARTISTS DATABASE</a></nav></header>
+  <main>
+    <section class="page-hero"><p class="eyebrow">TRIPLE J AIRPLAY · HOTTEST 100 WATCHLIST</p><h1>What could make <em>the countdown?</em></h1><p>Eligible songs with triple j airplay, ranked by recent and sustained support, with a small lift for artists who recently landed in the Hottest 100.</p></section>
+    <section class="airplay-summary"><div><strong id="airplayTrackCount">—</strong><span>ELIGIBLE SONGS</span></div><div><strong id="airplayPlayCount">—</strong><span>TRIPLE J PLAYS</span></div><div><strong id="airplayPeriod">—</strong><span>REPORT PERIOD</span></div><p>Past Hottest 100 support adds a capped bonus of up to 15%. ARIA chart performance is not included in the score.</p></section>
+    <section class="content-section airplay-section"><div class="section-head"><div><p class="eyebrow">ELIGIBLE TRACKS</p><h2>Airplay <em>signals.</em></h2></div></div>
+      <div class="controls airplay-controls"><label class="searchbox"><span>⌕</span><input id="airplaySearch" type="search" placeholder="Search songs or artists…" autocomplete="off"></label><label class="select-wrap"><span>SORT</span><select id="airplaySort"><option value="score">Top watchlist</option><option value="plays">Most plays</option><option value="momentum">Recent momentum</option><option value="artist">Artist A–Z</option><option value="song">Song A–Z</option></select></label></div>
+      <div class="result-line"><span id="airplayCount">Loading the RadioMonitor report…</span><span id="airplayWindow"></span></div>
+      <div class="table-wrap"><table class="airplay-table"><thead><tr><th>SONG</th><th>ARTIST</th><th>PLAYS</th><th>ACTIVE WEEKS</th><th>LAST PLAY</th><th>RECENT H100 SUPPORT</th><th>IMPS*</th><th>WATCH SCORE</th></tr></thead><tbody id="airplayRows"></tbody></table><div class="empty" id="airplayEmpty" hidden>No eligible songs match your search.</div></div>
+      <div class="load-more-wrap"><button id="loadMoreAirplay" class="load-more">MORE SONGS <span>↓</span></button></div>
+      <p class="airplay-footnote">* “Imps” is shown as supplied in the RadioMonitor export and does not affect the score. The supplied snapshot ends 28 November 2026, two days before the eligibility window closes. Earlier plays still count across the year, while newer plays carry a slight edge; sustained support and recent Hottest 100 artist appearances add smaller lifts. This is a research aid, not a prediction of votes.</p>
+    </section>
+  </main>
+  <footer><a class="brand" href="index.html"><span class="brand-mark">j</span><span>LIKE A<br>VERSION DATABASE</span></a><span>Airplay snapshot from RadioMonitor · triple j national</span><a href="song-finder.html">SONG FINDER</a></footer>
+  <script src="app.js"></script>
+</body></html>
