@@ -32,7 +32,7 @@ jobs:
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add data/covers.json data/hottest100.json data/airplay.json
+          git add data/covers.json data/hottest100.json
           git diff --cached --quiet || git commit -m "Update Like A Version archive"
           git push
       - name: Prepare site files
@@ -41,7 +41,6 @@ jobs:
           cp *.html style.css app.js _site/
           cp data/covers.json _site/data/
           cp data/hottest100.json _site/data/
-          cp data/airplay.json _site/data/
       - name: Set up GitHub Pages
         uses: actions/configure-pages@v6
       - name: Upload site artifact
