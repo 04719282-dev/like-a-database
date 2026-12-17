@@ -70,7 +70,6 @@ const exactDate = row => row.datePrecision !== 'year' && /^\d{4}-\d{2}-\d{2}$/.t
 let covers = [];
 let hottestIndex = new Map();
 let hottestRows = [];
-let airplayData = null;
 
 function normalizeSong(value){
   return normalizeKey(String(value||'').replace(/\s*[\[({]\s*(?:triple\s+j\s+)?like\s+a\s+version[^)\]}]*[\])}]\s*$/i,''));
@@ -326,90 +325,6 @@ function initSongFinder(){
   render();
 }
 
-function creditKeys(value){
-  return [...new Set(String(value||'').replace(/\b(?:feat(?:uring)?|ft)\.?\s+/gi,' & ').split(/\s*(?:&|,|\s+x\s+)\s*/i).map(name=>artistKey(name.trim())).filter(Boolean))];
-}
-function mondayOf(value){
-  const date=new Date(`${value}T12:00:00Z`);
-  date.setUTCDate(date.getUTCDate()-((date.getUTCDay()+6)%7));
-  return date;
-}
-function weekGap(later,earlier){return Math.max(0,Math.round((later-earlier)/604800000));}
-function initAirplayWatchlist(){
-  if(page!=='airplay')return;
-  const search=$('#airplaySearch'), sort=$('#airplaySort'), rows=$('#airplayRows');
-  if(!search||!sort||!rows)return;
-  if(!airplayData?.tracks?.length){
-    $('#airplayCount').textContent='The RadioMonitor snapshot is not available.';
-    $('#airplayEmpty').textContent='Add data/airplay.json to the site files.';
-    $('#airplayEmpty').hidden=false;
-    $('#loadMoreAirplay').hidden=true;
-    return;
-  }
-  const targetYear=Number(String(airplayData.eligibilityEnd).slice(0,4));
-  const priorYears=new Set([targetYear-3,targetYear-2,targetYear-1]);
-  const artistHistory=new Map();
-  for(const entry of hottestRows){
-    const chartYear=Number(entry.year||entry.countdown);
-    if(entry.kind!=='annual'||!priorYears.has(chartYear))continue;
-    for(const key of creditKeys(entry.artist)){
-      if(!artistHistory.has(key))artistHistory.set(key,[]);
-      artistHistory.get(key).push({year:chartYear,rank:Number(entry.rank),artist:entry.artist});
-    }
-  }
-  const endWeek=mondayOf(airplayData.periodEnd);
-  const candidates=airplayData.tracks.map(track=>{
-    const supports=new Map();
-    for(const credit of creditKeys(track.artist))for(const hit of artistHistory.get(credit)||[]){
-      const key=`${hit.year}|${hit.rank}|${credit}`;
-      if(!supports.has(key))supports.set(key,hit);
-    }
-    const h100Hits=[...supports.values()].sort((a,b)=>b.year-a.year||a.rank-b.rank);
-    const h100Weight=h100Hits.reduce((sum,hit)=>sum+((101-hit.rank)/100)*Math.pow(.65,Math.max(0,targetYear-1-hit.year)),0);
-    const h100Boost=Math.min(.15,h100Weight*.08);
-    const weeks=track.weeks||[];
-    let weightedPlays=0,recent4=0,previous4=0;
-    for(const week of weeks){
-      const age=weekGap(endWeek,mondayOf(week.weekStart));
-      weightedPlays+=Number(week.plays||0)*Math.pow(.97,age);
-      if(age<4)recent4+=Number(week.plays||0);
-      else if(age<8)previous4+=Number(week.plays||0);
-    }
-    const consistency=1+Math.min(.2,Math.max(0,weeks.length-1)*.01);
-    const airplayScore=weightedPlays*consistency;
-    return {...track,h100Hits,h100Boost,airplayScore,rawScore:airplayScore*(1+h100Boost),recent4,previous4,
-      momentum:previous4?((recent4-previous4)/previous4)*100:null};
-  });
-  const maxScore=Math.max(1,...candidates.map(item=>item.rawScore));
-  candidates.forEach(item=>item.score=Math.round(item.rawScore/maxScore*100));
-  $('#airplayTrackCount').textContent=Number(airplayData.eligibleTrackCount||candidates.length).toLocaleString();
-  $('#airplayPlayCount').textContent=Number(airplayData.eligiblePlayRecords||0).toLocaleString();
-  $('#airplayPeriod').textContent=`${shortDate.format(new Date(`${airplayData.periodStart}T12:00:00Z`))}–${shortDate.format(new Date(`${airplayData.periodEnd}T12:00:00Z`))}`;
-  $('#airplayWindow').textContent=`Eligible releases: ${airplayData.eligibilityStart}–${airplayData.eligibilityEnd}`;
-  let shown=50;
-  function render(){
-    const query=search.value.trim().toLowerCase();
-    let list=candidates.filter(item=>`${item.artist} ${item.title} ${item.isrc||''}`.toLowerCase().includes(query));
-    if(sort.value==='plays')list.sort((a,b)=>b.plays-a.plays||b.rawScore-a.rawScore);
-    else if(sort.value==='momentum')list.sort((a,b)=>(b.momentum??-Infinity)-(a.momentum??-Infinity)||b.rawScore-a.rawScore);
-    else if(sort.value==='artist')list.sort((a,b)=>a.artist.localeCompare(b.artist)||a.title.localeCompare(b.title));
-    else if(sort.value==='song')list.sort((a,b)=>a.title.localeCompare(b.title)||a.artist.localeCompare(b.artist));
-    else list.sort((a,b)=>b.rawScore-a.rawScore);
-    $('#airplayCount').textContent=`${list.length.toLocaleString()} eligible ${list.length===1?'song':'songs'} found`;
-    rows.innerHTML=list.slice(0,shown).map(item=>{
-      const support=item.h100Hits.length?item.h100Hits.slice(0,3).map(hit=>`<span class="airplay-h100-chip" title="${esc(hit.artist)} · Hottest 100 ${hit.year} · #${hit.rank}">${hit.year} #${hit.rank}</span>`).join(''):'<span class="airplay-no-hit">No top 100 entry</span>';
-      const momentum=item.momentum===null?'—':`${item.momentum>0?'+':''}${Math.round(item.momentum)}%`;
-      return `<tr><td class="airplay-song">${esc(item.title)}<small>${item.releaseDate}</small></td><td>${profileName(item.artist)}</td><td>${Number(item.plays).toLocaleString()}<small class="momentum-value">${momentum} recent momentum</small></td><td>${item.weeks.length}</td><td>${displayDate({date:item.lastPlayed},{short:true})}</td><td><div class="airplay-h100-list">${support}</div></td><td>${Number(item.impressions||0).toLocaleString()}</td><td><span class="airplay-score">${item.score}</span></td></tr>`;
-    }).join('');
-    $('#airplayEmpty').hidden=list.length>0;
-    $('#loadMoreAirplay').hidden=shown>=list.length;
-  }
-  search.addEventListener('input',()=>{shown=50;render();});
-  sort.addEventListener('change',()=>{shown=50;render();});
-  $('#loadMoreAirplay').addEventListener('click',()=>{shown+=50;render();});
-  render();
-}
-
 function sessionTable(rows){
   if(!rows.length)return '<p class="empty-note">No Like A Version sessions listed.</p>';
   return `<div class="table-wrap profile-table"><table><thead><tr><th>SONG NAME</th><th>ORIGINALLY RECORDED BY</th><th>DATE</th><th>YEAR</th><th></th></tr></thead><tbody>${rows.map(row=>`<tr><td><span>${esc(row.song)}</span>${hottestBadges(row)}</td><td>${profileName(row.original)}</td><td>${displayDate(row,{short:true})}</td><td>${year(row)}</td><td><button class="watch-btn" data-id="${esc(row.youtubeId)}" data-song="${esc(row.song)}" data-artist="${esc(row.artist)}" data-original="${esc(row.original)}" data-year="${year(row)}" aria-label="Watch ${esc(row.song)}">▶</button></td></tr>`).join('')}</tbody></table></div>`;
@@ -478,13 +393,11 @@ function openVideo(button){
 function boot(){
   Promise.all([
     fetch('data/covers.json').then(response=>{if(!response.ok)throw new Error('Archive unavailable');return response.json();}),
-    fetch('data/hottest100.json').then(response=>response.ok?response.json():[]).catch(()=>[]),
-    fetch('data/airplay.json').then(response=>response.ok?response.json():null).catch(()=>null)
-  ]).then(([rows,chartRows,airplay])=>{
+    fetch('data/hottest100.json').then(response=>response.ok?response.json():[]).catch(()=>[])
+  ]).then(([rows,chartRows])=>{
     buildArtistNameIndex(rows);
     covers=dedupeRows(rows);
     buildHottestIndex(chartRows);
-    airplayData=airplay;
     const updated=latest(covers);
     if($('#updatedDate')&&updated)$('#updatedDate').textContent=displayDate(updated,{short:true});
     if(page==='covers')initCovers();
@@ -492,7 +405,6 @@ function boot(){
     if(page==='lookup')initLookup();
     if(page==='booking')initBooking();
     if(page==='song-finder')initSongFinder();
-    if(page==='airplay')initAirplayWatchlist();
   }).catch(()=>{
     const target=$('#coverCount')||$('#artistDirectoryCount');
   if(target)target.textContent='Archive unavailable.';
